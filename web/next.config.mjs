@@ -1,10 +1,7 @@
-import type { NextConfig } from "next";
-
-// In Docker, FASTAPI_URL is set to the service name (http://api:8000).
-// In local dev it falls back to localhost.
+/** @type {import('next').NextConfig} */
 const FASTAPI_URL = process.env.FASTAPI_URL ?? "http://localhost:8000";
 
-const nextConfig: NextConfig = {
+const nextConfig = {
   async rewrites() {
     // Proxy /api/* to FastAPI — the Next.js route handler at
     // /api/auth/callback takes priority over this rewrite for that path.
