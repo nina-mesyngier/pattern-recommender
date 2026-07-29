@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 
+import api.cache as cache
 from api.deps import require_session
 from api.session import SessionData
 from pattern_recommender.auth import RavelryOAuth
@@ -33,21 +34,33 @@ def recommendations(
     session: Annotated[SessionData, Depends(require_session)],
     limit: int = Query(20, ge=1, le=100),
     min_score: float = Query(0.5, ge=0.0, le=1.0),
+    refresh: bool = Query(False, description="Bypass the cache and recompute"),
 ):
     """
-    Run the full recommendation pipeline and return ranked pattern IDs.
-    Slow on first call — fetches metadata for every pattern the user has engaged with.
-    Consider adding caching before exposing this to real users.
+    Return ranked pattern recommendations for the logged-in user.
+
+    Results are cached in Redis for 24 hours. Pass ?refresh=true to force
+    a recompute (e.g. after the user has favourited new patterns).
     """
+    if not refresh:
+        cached = cache.get(session.username)
+        if cached:
+            return cached
+
     client = _client(session)
     prefs = UserDataFetcher(client).compile()
     sim = compute_similarity(prefs, client, min_score=min_score)
     scores = user_preference_weighted_similarity(sim, prefs)
     top = scores.head(limit)
-    return {
+
+    result = {
         "username": session.username,
+        "cached": False,
         "recommendations": [
             {"pattern_id": int(pid), "score": round(float(score), 4)}
             for pid, score in top.items()
         ],
     }
+
+    cache.set(session.username, {**result, "cached": True})
+    return result

@@ -5,6 +5,7 @@ from fastapi import APIRouter, Cookie, HTTPException
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
+import api.cache as cache
 import api.session as store
 from pattern_recommender.auth import RavelryOAuth
 
@@ -63,5 +64,8 @@ def me(session_id: Annotated[Optional[str], Cookie()] = None):
 @router.post("/logout")
 def logout(session_id: Annotated[Optional[str], Cookie()] = None):
     if session_id:
+        session = store.get(session_id)
+        if session:
+            cache.invalidate(session.username)
         store.delete(session_id)
     return {"ok": True}

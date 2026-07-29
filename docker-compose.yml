@@ -1,5 +1,18 @@
 services:
 
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
   api:
     build:
       context: .
@@ -10,10 +23,14 @@ services:
       - .env                  # provides RAVELRY_CLIENT_ID/SECRET, RAVELRY_REDIRECT_URI
     environment:
       - FRONTEND_URL=http://localhost:3000
+      - REDIS_URL=redis://redis:6379
     volumes:
       - ./src:/app/src        # live-reload Python source changes
       - ./api:/app/api
       - ./data:/app/data      # persist generated CSVs outside the container
+    depends_on:
+      redis:
+        condition: service_healthy
 
   web:
     build:
@@ -22,10 +39,12 @@ services:
     ports:
       - "3000:3000"
     environment:
-      # Points Next.js server → FastAPI via the Docker Compose service name
       - FASTAPI_URL=http://api:8000
     volumes:
       - ./web:/app            # live-reload Next.js source changes
       - /app/node_modules     # keep node_modules from inside the image
     depends_on:
       - api
+
+volumes:
+  redis_data:
