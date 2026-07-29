@@ -15,12 +15,13 @@ import time
 import numpy as np
 import pandas as pd
 import requests
+from sklearn.feature_selection import VarianceThreshold
 from sklearn.metrics.pairwise import cosine_similarity
 from sklearn.preprocessing import MultiLabelBinarizer
 
 from pattern_recommender.auth import RavelryOAuth
 
-_REQUEST_DELAY = 0.15
+_REQUEST_DELAY = 0.05
 _DEFAULT_MIN_SCORE = 0.5
 _N_CANDIDATES = 100
 
@@ -86,21 +87,30 @@ def fetch_candidate_patterns(
     liked_df: pd.DataFrame,
     exclude_ids: set[int],
     n: int = _N_CANDIDATES,
+    craft: str = "",
+    weight: str = "",
+    category: str = "",
 ) -> pd.DataFrame:
-    """Search Ravelry for popular unseen patterns to use as recommendation candidates."""
-    craft = ""
-    if not liked_df.empty:
+    """Search Ravelry for popular unseen patterns using the user's chosen filters."""
+    params: dict = {"page_size": min(n, 100), "sort": "popularity"}
+
+    # User-provided filter takes priority; fall back to inferring from liked patterns
+    resolved_craft = craft.lower() if craft else ""
+    if not resolved_craft and not liked_df.empty:
         counts = liked_df["craft"].value_counts()
         if not counts.empty and counts.index[0]:
-            craft = counts.index[0].lower()
+            resolved_craft = counts.index[0].lower()
 
+    if resolved_craft:
+        params["craft"] = resolved_craft
+    if weight:
+        params["weight"] = weight.lower()
+    if category:
+        params["pc"] = category.lower()
+
+    print(f"Searching Ravelry (craft={resolved_craft or 'any'}, weight={weight or 'any'}, category={category or 'any'})...")
     rows: list[dict] = []
     seen = set(exclude_ids)
-    params: dict = {"page_size": min(n, 100), "sort": "popularity"}
-    if craft:
-        params["craft"] = craft
-
-    print(f"Searching Ravelry for candidates (craft={craft or 'any'})...")
     try:
         data = client.get("/patterns/search.json", params=params)
         for p in data.get("patterns", []):
@@ -152,7 +162,18 @@ def build_feature_matrix(features_df: pd.DataFrame) -> tuple[np.ndarray, list[st
     )
 
     full = pd.concat([onehot, diff_dummies, cat_df, tag_df], axis=1)
-    return full.to_numpy(), list(full.columns)
+    matrix = full.to_numpy()
+
+    # Drop columns that are constant across the whole set (e.g. craft_Knitting
+    # when every pattern is knitting) — they add no signal to cosine similarity.
+    if matrix.shape[0] > 1:
+        sel = VarianceThreshold(threshold=0)
+        matrix = sel.fit_transform(matrix)
+        kept = [c for c, keep in zip(full.columns, sel.get_support()) if keep]
+    else:
+        kept = list(full.columns)
+
+    return matrix, kept
 
 
 # ---------------------------------------------------------------------------
@@ -164,33 +185,47 @@ def compute_similarity(
     client: RavelryOAuth,
     min_score: float = _DEFAULT_MIN_SCORE,
     n_candidates: int = _N_CANDIDATES,
+    craft: str = "",
+    weight: str = "",
+    category: str = "",
 ) -> pd.DataFrame:
     """
     Return a DataFrame of cosine similarities.
 
-    Rows   = candidate patterns (unseen by the user, sourced from Ravelry search)
+    Rows    = candidate patterns (unseen, sourced from Ravelry search)
     Columns = the user's liked patterns
+
+    If the user has no liked patterns the candidates are returned with uniform
+    scores so they can still be ranked by Ravelry's popularity sort.
     """
     engaged = preferences[preferences["score"] >= min_score].copy()
     liked_ids = engaged["pattern_id"].tolist()
 
-    if not liked_ids:
-        raise ValueError(f"No patterns with score >= {min_score}")
-
-    print(f"Fetching features for {len(liked_ids)} liked patterns...")
-    liked_df = fetch_pattern_features(client, liked_ids)
-
-    if liked_df.empty:
-        raise ValueError("No pattern metadata could be fetched (all returned 404).")
+    liked_df = pd.DataFrame()
+    if liked_ids:
+        print(f"Fetching features for {len(liked_ids)} liked patterns...")
+        liked_df = fetch_pattern_features(client, liked_ids)
 
     candidate_df = fetch_candidate_patterns(
-        client, liked_df, exclude_ids=set(liked_ids), n=n_candidates
+        client, liked_df, exclude_ids=set(liked_ids),
+        n=n_candidates, craft=craft, weight=weight, category=category,
     )
 
     if candidate_df.empty:
-        raise ValueError("No candidate patterns found from Ravelry search.")
+        raise ValueError(
+            "No patterns found for those filters. Try a different craft or yarn weight."
+        )
 
-    # Build a single feature matrix so columns are consistent across both sets
+    name_map: dict[int, str] = dict(
+        zip(candidate_df["pattern_id"].tolist(), candidate_df["name"].tolist())
+    )
+
+    if liked_df.empty:
+        # No preference data — return candidates with equal scores (popularity order)
+        scores = pd.Series(1.0, index=candidate_df["pattern_id"].tolist())
+        return scores.to_frame(name="__unweighted__"), name_map
+
+    # Build a single feature matrix so all columns are consistent
     all_features = pd.concat([liked_df, candidate_df], ignore_index=True)
     matrix, _ = build_feature_matrix(all_features)
 
@@ -205,7 +240,7 @@ def compute_similarity(
         sim,
         index=candidate_df["pattern_id"].tolist(),
         columns=liked_df["pattern_id"].tolist(),
-    )
+    ), name_map
 
 
 # ---------------------------------------------------------------------------
@@ -222,6 +257,10 @@ def user_preference_weighted_similarity(
 
     Returns a Series sorted descending.
     """
+    # No-preference fallback: compute_similarity returns a single-column frame
+    if "__unweighted__" in similarity_df.columns:
+        return similarity_df["__unweighted__"].sort_values(ascending=False)
+
     liked = preferences[preferences["score"] > 0].set_index("pattern_id")["score"]
     liked = liked[liked.index.isin(similarity_df.columns)]
 

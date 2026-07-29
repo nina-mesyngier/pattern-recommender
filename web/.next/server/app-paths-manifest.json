@@ -1,3 +1,6 @@
 {
-  "/recommendations/page": "app/recommendations/page.js"
+  "/discover/page": "app/discover/page.js",
+  "/page": "app/page.js",
+  "/recommendations/page": "app/recommendations/page.js",
+  "/api/auth/callback/route": "app/api/auth/callback/route.js"
 }

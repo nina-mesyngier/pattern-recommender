@@ -80,6 +80,7 @@ class RavelryOAuth:
         response = requests.get(
             f"{API_BASE_URL}{endpoint}",
             headers={"Authorization": f"Bearer {self.access_token}"},
+            timeout=30,
             **kwargs,
         )
         response.raise_for_status()

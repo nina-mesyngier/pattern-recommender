@@ -5,7 +5,7 @@ const FRONTEND_URL = process.env.FRONTEND_URL ?? "http://localhost:3000";
 
 // This route handler receives the OAuth callback from Ravelry.
 // It calls FastAPI server-side to exchange the code for a session ID,
-// then sets the session cookie on the browser and redirects to /recommendations.
+// then sets the session cookie on the browser and redirects to /discover.
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
   const code = searchParams.get("code");
@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(`${FRONTEND_URL}/?error=server_unreachable`);
   }
 
-  const response = NextResponse.redirect(`${FRONTEND_URL}/recommendations`);
+  const response = NextResponse.redirect(`${FRONTEND_URL}/discover`);
   response.cookies.set("session_id", sessionId, {
     httpOnly: true,
     sameSite: "lax",
