@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 import api.cache as cache
 from api.deps import require_session
@@ -48,9 +48,17 @@ def recommendations(
             return cached
 
     client = _client(session)
-    prefs = UserDataFetcher(client).compile()
-    sim = compute_similarity(prefs, client, min_score=min_score)
-    scores = user_preference_weighted_similarity(sim, prefs)
+    try:
+        prefs = UserDataFetcher(client).compile()
+        if prefs.empty:
+            raise HTTPException(
+                status_code=422,
+                detail="No pattern interactions found. Add favorites, rate a project, or save patterns to your library on Ravelry first.",
+            )
+        sim = compute_similarity(prefs, client, min_score=min_score)
+        scores = user_preference_weighted_similarity(sim, prefs)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     top = scores.head(limit)
 
     result = {

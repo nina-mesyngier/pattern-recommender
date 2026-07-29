@@ -34,7 +34,8 @@ export default function RecommendationsPage() {
         credentials: "include",
       });
       if (!res.ok) {
-        setError("Failed to fetch recommendations.");
+        const body = await res.json().catch(() => null);
+        setError(body?.detail ?? "Failed to fetch recommendations.");
         setLoading(false);
         return;
       }

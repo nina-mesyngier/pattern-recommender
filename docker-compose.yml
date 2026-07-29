@@ -40,6 +40,7 @@ services:
       - "3000:3000"
     environment:
       - FASTAPI_URL=http://api:8000
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:3000}
     volumes:
       - ./web:/app            # live-reload Next.js source changes
       - /app/node_modules     # keep node_modules from inside the image
@@ -47,6 +48,7 @@ services:
       - api
 
   cloudflared:
+    profiles: ["cloudflare"]   # only starts when: docker compose --profile cloudflare up
     image: cloudflare/cloudflared:latest
     restart: unless-stopped
     command: tunnel run

@@ -43,7 +43,7 @@ def exchange(body: ExchangeRequest):
 
     tokens = client.exchange_code_for_token(body.code, body.state)
     user_data = client.get("/current_user.json")
-    username = user_data["current_user"]["username"]
+    username = user_data["user"]["username"]
 
     session_id = store.create(
         access_token=tokens["access_token"],

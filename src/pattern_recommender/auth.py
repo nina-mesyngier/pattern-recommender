@@ -14,9 +14,6 @@ AUTH_URL = "https://www.ravelry.com/oauth2/auth"
 TOKEN_URL = "https://www.ravelry.com/oauth2/token"
 API_BASE_URL = "https://api.ravelry.com"
 
-DEFAULT_SCOPES = "offline favorites-r patternstore-lib projects-r"
-
-
 class RavelryOAuth:
     def __init__(self):
         self.client_id = os.getenv("RAVELRY_CLIENT_ID")
@@ -29,13 +26,12 @@ class RavelryOAuth:
         if not self.client_id or not self.client_secret:
             raise ValueError("RAVELRY_CLIENT_ID and RAVELRY_CLIENT_SECRET must be set in .env")
 
-    def get_authorization_url(self, scope: str = DEFAULT_SCOPES) -> str:
+    def get_authorization_url(self) -> str:
         self._state = secrets.token_urlsafe(16)
         params = {
             "response_type": "code",
             "client_id": self.client_id,
             "redirect_uri": self.redirect_uri,
-            "scope": scope,
             "state": self._state,
         }
         return f"{AUTH_URL}?{urlencode(params)}"
@@ -89,11 +85,11 @@ class RavelryOAuth:
         response.raise_for_status()
         return response.json()
 
-    def authorize(self, scope: str = DEFAULT_SCOPES) -> None:
+    def authorize(self) -> None:
         """Run the full local OAuth flow: open browser, capture callback, exchange code."""
         import webbrowser
 
-        auth_url = self.get_authorization_url(scope)
+        auth_url = self.get_authorization_url()
         callback_result = {}
 
         class _CallbackHandler(BaseHTTPRequestHandler):
@@ -136,4 +132,4 @@ if __name__ == "__main__":
     client = RavelryOAuth()
     client.authorize()
     profile = client.get("/current_user.json")
-    print("Logged in as:", profile.get("current_user", {}).get("username"))
+    print("Logged in as:", profile.get("user", {}).get("username"))

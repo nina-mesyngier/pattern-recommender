@@ -63,7 +63,7 @@ class UserDataFetcher:
     def username(self) -> str:
         if self._username is None:
             data = self.client.get("/current_user.json")
-            self._username = data["current_user"]["username"]
+            self._username = data["user"]["username"]
         return self._username
 
     def _paginate(self, endpoint: str, result_key: str, params: dict) -> list[dict]:
