@@ -1,0 +1,31 @@
+services:
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env                  # provides RAVELRY_CLIENT_ID/SECRET, RAVELRY_REDIRECT_URI
+    environment:
+      - FRONTEND_URL=http://localhost:3000
+    volumes:
+      - ./src:/app/src        # live-reload Python source changes
+      - ./api:/app/api
+      - ./data:/app/data      # persist generated CSVs outside the container
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      # Points Next.js server → FastAPI via the Docker Compose service name
+      - FASTAPI_URL=http://api:8000
+    volumes:
+      - ./web:/app            # live-reload Next.js source changes
+      - /app/node_modules     # keep node_modules from inside the image
+    depends_on:
+      - api

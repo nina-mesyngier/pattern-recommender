@@ -1,0 +1,16 @@
+.git
+.env
+__pycache__
+*.pyc
+*.pyo
+*.egg-info
+.venv
+venv
+dist
+build
+data
+notebooks
+tests
+web
+.claude
+.vscode
