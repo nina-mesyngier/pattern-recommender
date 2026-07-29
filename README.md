@@ -1,2 +1,2 @@
 # pattern-recommender
-Utilizing the Ravelry API to create a pattern recommender system based on user ratings, likes, and library
+This is a personal project with the intention of showcasing both data science and software development abilities by creating a recommender system using the Ravelry API. Users will be able to log in via Ravelry so that their likes, library, and ratings can be accessed and recommendations of other patterns they may enjoy can be made. This project will be primarily utilizing Python.
