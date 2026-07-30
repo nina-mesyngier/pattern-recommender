@@ -15,7 +15,6 @@ import time
 import numpy as np
 import pandas as pd
 import requests
-from sklearn.feature_selection import VarianceThreshold
 from sklearn.metrics.pairwise import cosine_similarity
 from sklearn.preprocessing import MultiLabelBinarizer
 
@@ -53,13 +52,26 @@ def _parse_pattern(p: dict) -> dict:
 # Step 1 — fetch liked-pattern metadata
 # ---------------------------------------------------------------------------
 
-def fetch_pattern_features(client: RavelryOAuth, pattern_ids: list[int]) -> pd.DataFrame:
-    """Fetch full metadata for each pattern ID, skipping any that return 404."""
+def fetch_pattern_features(
+    client: RavelryOAuth,
+    pattern_ids: list[int],
+    cache_get=None,
+    cache_set=None,
+) -> pd.DataFrame:
+    """Fetch full metadata for each pattern ID, using cache when available."""
     rows: list[dict] = []
     skipped = 0
+    fetched = 0
     total = len(pattern_ids)
     for i, pid in enumerate(pattern_ids, 1):
-        print(f"  Fetching liked pattern {i}/{total} (id={pid})...", end="\r")
+        # Try cache first
+        if cache_get:
+            cached = cache_get(pid)
+            if cached:
+                rows.append(cached)
+                continue
+
+        print(f"  Fetching pattern {i}/{total} (id={pid})...", end="\r")
         try:
             data = client.get(f"/patterns/{pid}.json")
         except requests.exceptions.HTTPError as exc:
@@ -69,12 +81,19 @@ def fetch_pattern_features(client: RavelryOAuth, pattern_ids: list[int]) -> pd.D
             raise
         row = _parse_pattern(data.get("pattern", {}))
         row["pattern_id"] = pid
+        if cache_set:
+            cache_set(pid, row)
         rows.append(row)
+        fetched += 1
         time.sleep(_REQUEST_DELAY)
 
-    print()
+    if fetched or skipped:
+        print()
     if skipped:
         print(f"  Skipped {skipped} unavailable pattern(s).")
+    cached_count = total - fetched - skipped
+    if cached_count:
+        print(f"  {cached_count}/{total} patterns served from cache.")
     return pd.DataFrame(rows)
 
 
@@ -163,17 +182,11 @@ def build_feature_matrix(features_df: pd.DataFrame) -> tuple[np.ndarray, list[st
 
     full = pd.concat([onehot, diff_dummies, cat_df, tag_df], axis=1)
     matrix = full.to_numpy()
-
-    # Drop columns that are constant across the whole set (e.g. craft_Knitting
-    # when every pattern is knitting) — they add no signal to cosine similarity.
-    if matrix.shape[0] > 1:
-        sel = VarianceThreshold(threshold=0)
-        matrix = sel.fit_transform(matrix)
-        kept = [c for c, keep in zip(full.columns, sel.get_support()) if keep]
-    else:
-        kept = list(full.columns)
-
-    return matrix, kept
+    # Keeping constant columns (e.g. craft_Knitting) is intentional: they
+    # give every candidate a shared non-zero baseline with liked patterns,
+    # which prevents non-matching candidates from getting a zero vector and
+    # a binary 100% / 0% score split after normalisation.
+    return matrix, list(full.columns)
 
 
 # ---------------------------------------------------------------------------
