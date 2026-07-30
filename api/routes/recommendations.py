@@ -214,11 +214,6 @@ def recommendations(
 
             sim = cosine_similarity(candidate_matrix, liked_matrix)
             scores = sim @ weights
-            lo, hi = scores.min(), scores.max()
-            if hi > lo:
-                scores = (scores - lo) / (hi - lo)
-            elif hi > 0:
-                scores = scores / hi
 
     candidate_df["score"] = scores
     candidate_df = candidate_df.sort_values("score", ascending=False)
